@@ -8,6 +8,7 @@
  *              [--fb /dev/fb0] [--touch auto|/dev/input/eventN]   (FB)
  *
  * The URL also comes from $MOODE_URL. */
+#define _GNU_SOURCE   /* strcasestr */
 #include "http.h"
 #include "logos.h"
 #include "moode.h"
@@ -33,6 +34,10 @@
 #ifdef MOODE_USE_FB
 #  include "src/drivers/display/fb/lv_linux_fbdev.h"
 #  include "src/drivers/evdev/lv_evdev.h"
+#  include <fcntl.h>
+#  include <linux/input.h>
+#  include <linux/kd.h>
+#  include <sys/ioctl.h>
 #endif
 
 static volatile sig_atomic_t g_quit;
@@ -79,6 +84,8 @@ static void usage(const char *argv0)
             "  --size   window size, SDL2 only (default 800x480)\n"
             "  --fb     framebuffer, FB only (default /dev/fb0)\n"
             "  --touch  touch input, FB only (default: the first touchscreen found)\n"
+            "  --rotate 0|90|180|270, FB only (default: video=…,rotate=N from the kernel command line)\n"
+            "  --touch-raw  FB: touch reports panel coordinates (default: already rotated by its driver)\n"
             "  --script test driver: \"wait MS; click X Y; drag X1 Y1 X2 Y2; shot F.ppm; quit\"\n",
             argv0);
 }
@@ -86,7 +93,7 @@ static void usage(const char *argv0)
 #ifdef MOODE_USE_FB
 /* The first /dev/input/eventN whose name looks like a touchscreen
  * (the official 7" panel is "generic ft5x06"). */
-static const char *find_touch(char *out, size_t n)
+static const char *find_touch(char *out, size_t n)  /* out: >= 280 bytes */
 {
     DIR *d = opendir("/sys/class/input");
     if (!d) return NULL;
@@ -94,7 +101,7 @@ static const char *find_touch(char *out, size_t n)
     const char *found = NULL;
     while (!found && (e = readdir(d))) {
         if (strncmp(e->d_name, "event", 5) != 0) continue;
-        char p[256], name[128] = "";
+        char p[320], name[128] = "";
         snprintf(p, sizeof p, "/sys/class/input/%s/device/name", e->d_name);
         FILE *f = fopen(p, "r");
         if (!f) continue;
@@ -112,6 +119,58 @@ static const char *find_touch(char *out, size_t n)
 }
 #endif
 
+#ifdef MOODE_USE_FB
+/* The rotation moode set for the panel: video=DSI-1:800x480@60,rotate=180
+ * on the kernel command line (X applies it; a raw framebuffer doesn't). */
+static int cmdline_rotation(void)
+{
+    char buf[2048] = "";
+    FILE *f = fopen("/proc/cmdline", "r");
+    if (!f) return 0;
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    const char *v = strstr(buf, "video=");
+    const char *r = v ? strstr(v, "rotate=") : NULL;
+    const char *sp = v ? strchr(v, ' ') : NULL;
+    if (!r || (sp && r > sp)) return 0;
+    return atoi(r + 7);
+}
+
+/* Console in graphics mode: no kernel messages or cursor drawn over us. */
+static int g_kd_fd = -1;
+static void console_graphics(bool on)
+{
+    if (on) {
+        g_kd_fd = isatty(0) ? 0 : open("/dev/tty0", O_RDWR | O_CLOEXEC);
+        if (g_kd_fd >= 0 && ioctl(g_kd_fd, KDSETMODE, KD_GRAPHICS) != 0) {
+            perror("moode-lvgl: KDSETMODE");
+            g_kd_fd = -1;
+        }
+    } else if (g_kd_fd >= 0) {
+        ioctl(g_kd_fd, KDSETMODE, KD_TEXT);
+    }
+}
+
+/* LVGL turns pointer input along with a rotated display. When the touch
+ * driver already reports rotated coordinates (moode's 7" setup: the
+ * vc4-kms-dsi-7inch overlay with invx,invy), undo LVGL's turn by reversing
+ * the calibration range. Only 180 is handled (moode's DSI choices). */
+static void touch_follow_rotation(lv_indev_t *ti, const char *dev)
+{
+    int fd = open(dev, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return;
+    struct input_absinfo ax, ay;
+    bool ok = ioctl(fd, EVIOCGABS(ABS_MT_POSITION_X), &ax) == 0 &&
+              ioctl(fd, EVIOCGABS(ABS_MT_POSITION_Y), &ay) == 0 && ax.maximum > 0;
+    if (!ok) ok = ioctl(fd, EVIOCGABS(ABS_X), &ax) == 0 && ioctl(fd, EVIOCGABS(ABS_Y), &ay) == 0;
+    close(fd);
+    if (!ok) return;
+    lv_evdev_set_calibration(ti, ax.maximum, ay.maximum, ax.minimum, ay.minimum);
+    fprintf(stderr, "moode-lvgl: touch already rotated by its driver (--touch-raw to change)\n");
+}
+#endif
+
 int main(int argc, char **argv)
 {
     const char *url = getenv("MOODE_URL");
@@ -120,6 +179,8 @@ int main(int argc, char **argv)
     const char *fbdev = "/dev/fb0";
     const char *touch = "auto";
     const char *script = NULL;
+    int rotate = -1;              /* -1: from the kernel command line */
+    bool touch_raw = false;
 
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -130,6 +191,8 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--fb") && v) { fbdev = v; i++; }
         else if (!strcmp(a, "--touch") && v) { touch = v; i++; }
         else if (!strcmp(a, "--script") && v) { script = v; i++; }
+        else if (!strcmp(a, "--rotate") && v) { rotate = atoi(v); i++; }
+        else if (!strcmp(a, "--touch-raw")) { touch_raw = true; }
         else { usage(argv[0]); return a[2] == 'h' ? 0 : 2; }
     }
     if (!url || !*url) url = "http://localhost";
@@ -156,17 +219,26 @@ int main(int argc, char **argv)
     lv_sdl_window_set_title(disp, "moode-lvgl");
     lv_sdl_mouse_create();
     lv_timer_set_repeat_count(lv_timer_create(log_pixels, 300, disp), 1);
-    (void)fbdev; (void)touch;
+    (void)fbdev; (void)touch; (void)rotate; (void)touch_raw;
 #else
     (void)w; (void)h;
+    console_graphics(true);
     disp = lv_linux_fbdev_create();
     lv_linux_fbdev_set_file(disp, fbdev);
-    char touch_buf[64];
+    if (rotate < 0) rotate = cmdline_rotation();
+    if (rotate == 180) lv_display_set_rotation(disp, LV_DISPLAY_ROTATION_180);
+    else if (rotate == 90) lv_display_set_rotation(disp, LV_DISPLAY_ROTATION_90);
+    else if (rotate == 270) lv_display_set_rotation(disp, LV_DISPLAY_ROTATION_270);
+    fprintf(stderr, "moode-lvgl: %s, rotation %d\n", fbdev, rotate);
+    char touch_buf[300];
     const char *tdev = strcmp(touch, "auto") ? touch : find_touch(touch_buf, sizeof touch_buf);
     if (tdev) {
         lv_indev_t *ti = lv_evdev_create(LV_INDEV_TYPE_POINTER, tdev);
         if (!ti) fprintf(stderr, "moode-lvgl: can't open %s\n", tdev);
-        else fprintf(stderr, "moode-lvgl: touch %s\n", tdev);
+        else {
+            fprintf(stderr, "moode-lvgl: touch %s\n", tdev);
+            if (rotate == 180 && !touch_raw) touch_follow_rotation(ti, tdev);
+        }
     } else {
         fprintf(stderr, "moode-lvgl: no touchscreen found (--touch)\n");
     }
@@ -196,5 +268,8 @@ int main(int argc, char **argv)
     }
 
     http_cleanup();
+#ifdef MOODE_USE_FB
+    console_graphics(false);
+#endif
     return 0;
 }
