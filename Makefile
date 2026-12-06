@@ -15,7 +15,7 @@ endif
 BUILD_DIR ?= build-$(shell echo $(BACKEND) | tr A-Z a-z)
 MOODE_URL ?= http://localhost:18080
 
-.PHONY: build run fonts clean tunnel
+.PHONY: build run fonts clean tunnel pi-build
 
 build:
 	cmake -S . -B $(BUILD_DIR) -DMOODE_BACKEND=$(BACKEND) -DCMAKE_BUILD_TYPE=RelWithDebInfo
@@ -29,6 +29,20 @@ JUMP      ?=
 PLAYER    ?= pi@moode.local
 tunnel:
 	ssh -f -N -o ExitOnForwardFailure=yes -L 18080:localhost:80 $(if $(JUMP),-J $(JUMP)) $(PLAYER)
+
+# ---------------------------------------------------------------------------
+# The Pi binary (FB backend), built in Docker: Debian
+# bookworm arm64 like moOde 9, so it runs there as is.
+# Output: build-pi/moode-lvgl.
+# ---------------------------------------------------------------------------
+DOCKER_BUILD_CONTEXT ?= default
+BUILD_IMAGE ?= moode-lvgl-build:bookworm
+
+pi-build:
+	docker --context $(DOCKER_BUILD_CONTEXT) build -q -t $(BUILD_IMAGE) -f docker/Dockerfile.build docker
+	docker --context $(DOCKER_BUILD_CONTEXT) run --rm --platform linux/arm64 \
+		-u $$(id -u):$$(id -g) -v "$(CURDIR)":/src $(BUILD_IMAGE) \
+		sh -c 'cmake -S . -B build-pi -DMOODE_BACKEND=FB -DCMAKE_BUILD_TYPE=Release && cmake --build build-pi -j4'
 
 # ---------------------------------------------------------------------------
 # Fonts. Text: Didact Gothic (body) and M PLUS Rounded 1c ExtraBold (titles),

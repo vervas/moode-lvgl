@@ -70,3 +70,5 @@ target_include_directories(moode-lvgl PRIVATE src lib/stb ${CURL_INCLUDE_DIRS})
 target_link_directories(moode-lvgl PRIVATE ${CURL_LIBRARY_DIRS})
 target_compile_options(moode-lvgl PRIVATE -Wall -Wextra -Wno-unused-parameter)
 target_link_libraries(moode-lvgl lvgl cjson ${CURL_LIBRARIES} m pthread)
+# stb_image declares functions it never defines with STB_IMAGE_STATIC
+set_source_files_properties(src/imgconv.c PROPERTIES COMPILE_OPTIONS -Wno-unused-function)
