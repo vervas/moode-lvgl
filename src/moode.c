@@ -31,6 +31,7 @@ static char g_error[160];
 static http_req_t *g_poll_req, *g_stations_req, *g_queue_req;
 static long long g_poll_at, g_stations_at;
 static long long g_poll_started;
+static bool g_poll_now;      /* next poll: answer at once, don't idle */
 static int g_fast_polls;
 static int g_queue_version = -1;
 static bool g_queue_dirty;
@@ -274,16 +275,25 @@ const recent_t *moode_recent(int i) { return i >= 0 && i < g_nrecent ? &g_recent
 /* ------------------------------------------------------------- status poll */
 
 static void start_poll(void);
+#define POLL_TIMEOUT_S 600   /* re-arm MPD idle every 10 minutes regardless */
 
 static void on_poll(int status, const char *body, size_t len, void *ud)
 {
     g_poll_req = NULL;
+    if (status < 0 && now_ms() - g_poll_started >= (POLL_TIMEOUT_S - 5) * 1000LL) {
+        /* Our own timeout: MPD had nothing to say for 10 minutes. Not an
+         * error (it showed "Can't reach moOde" for a moment), just re-arm. */
+        g_poll_at = now_ms();
+        return;
+    }
     cJSON *o = (status == 200 && body && len) ? cJSON_ParseWithLength(body, len) : NULL;
     if (!cJSON_IsObject(o) || cJSON_GetObjectItem(o, "error")) {
         /* Empty body: moode's worker isn't ready yet. */
         fprintf(stderr, "moode: status poll failed (HTTP %d)\n", status);
         cJSON_Delete(o);
         set_online(false, status < 0 ? "Can't reach moOde" : "moOde is starting");
+        /* Retry without idling, or we'd stay "offline" until MPD changes */
+        g_poll_now = true;
         g_poll_at = now_ms() + 2000;
         return;
     }
@@ -319,14 +329,15 @@ static void on_poll(int status, const char *body, size_t len, void *ud)
 
 static void start_poll(void)
 {
-    char *state = http_escape(g_status.valid ? g_status.state : "");
+    /* moode answers at once when the state differs from ours, else idles */
+    char *state = http_escape(g_status.valid && !g_poll_now ? g_status.state : "");
+    g_poll_now = false;
     size_t n = strlen(state) + 64;
     char *path = malloc(n);
     snprintf(path, n, "engine-mpd.php?state=%s", state);
     char *u = url_for(path);
     g_poll_started = now_ms();
-    /* MPD idle can last for hours; re-arm every 10 minutes regardless. */
-    g_poll_req = http_get(u, 600, on_poll, NULL);
+    g_poll_req = http_get(u, POLL_TIMEOUT_S, on_poll, NULL);
     free(u); free(path); free(state);
 }
 
