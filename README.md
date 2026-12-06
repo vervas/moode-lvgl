@@ -21,7 +21,8 @@ Deps: cmake, pkg-config, libcurl, SDL2 (desktop only). Options: `--url`, `--cach
 `--dim S` / `--sleep S` (dim / turn off the screen after S seconds untouched, 0 = never; FB default
 30 and 120, through the panel's backlight; a dark shade on SDL), and
 `--script "wait MS; click X Y; drag X1 Y1 X2 Y2; shot F.ppm; quit"` for hands-free testing.
-`make tunnel` forwards a player behind a jump host to `localhost:18080`.
+`make tunnel` forwards a player (behind a jump host, optionally) to `localhost:18080`.
+Your player, jump host and Docker context go in `.env` (not in git): copy `.env.example`.
 
 ## How it talks to moode
 

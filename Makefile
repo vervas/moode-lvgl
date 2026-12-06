@@ -13,6 +13,10 @@ else
   BACKEND ?= SDL2
 endif
 BUILD_DIR ?= build-$(shell echo $(BACKEND) | tr A-Z a-z)
+
+# Your setup (player, jump host, docker context): .env, not in git.
+# See .env.example.
+-include .env
 MOODE_URL ?= http://localhost:18080
 
 .PHONY: build run fonts clean tunnel pi-build deploy
@@ -25,13 +29,14 @@ run: build
 	$(BUILD_DIR)/moode-lvgl --url $(MOODE_URL)
 
 # Forward moode's web server to localhost:18080 (through JUMP if set).
-JUMP      ?=
 PLAYER    ?= pi@moode.local
+JUMP      ?=
+SSH_JUMP   = $(if $(JUMP),-J $(JUMP))
 tunnel:
-	ssh -f -N -o ExitOnForwardFailure=yes -L 18080:localhost:80 $(if $(JUMP),-J $(JUMP)) $(PLAYER)
+	ssh -f -N -o ExitOnForwardFailure=yes -L 18080:localhost:80 $(SSH_JUMP) $(PLAYER)
 
 # ---------------------------------------------------------------------------
-# The Pi binary (FB backend), built in Docker: Debian
+# The Pi binary (FB backend), built in Docker (DOCKER_BUILD_CONTEXT): Debian
 # bookworm arm64 like moOde 9, so it runs there as is.
 # Output: build-pi/moode-lvgl. `make deploy` installs it (deploy/README.md).
 # ---------------------------------------------------------------------------
@@ -45,7 +50,7 @@ pi-build:
 		sh -c 'cmake -S . -B build-pi -DMOODE_BACKEND=FB -DCMAKE_BUILD_TYPE=Release && cmake --build build-pi -j4'
 
 deploy: pi-build
-	./deploy/deploy.sh
+	PLAYER="$(PLAYER)" JUMP="$(JUMP)" ./deploy/deploy.sh
 
 # ---------------------------------------------------------------------------
 # Fonts. Text: Didact Gothic (body) and M PLUS Rounded 1c ExtraBold (titles),

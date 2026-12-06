@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # deploy.sh — copy build-pi/moode-lvgl and deploy/ to the player and run
 # install.sh there (make deploy builds first). Doesn't change the mode.
+# PLAYER (default pi@moode.local) and JUMP (an ssh jump host, default none)
+# come from the environment, else from .env (see .env.example):
 #   PLAYER=pi@moode.local JUMP=user@jump-host ./deploy/deploy.sh
-#   JUMP= ./deploy/deploy.sh      (no jump host)
 # Pulls the backup install.sh made into ./backups/ (not in git).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-PLAYER="${PLAYER:-pi@moode.local}"
-JUMP="${JUMP-}"
+env_player="${PLAYER-}" env_jump="${JUMP-}"
+if [ -f .env ]; then set -a; . ./.env; set +a; fi
+PLAYER="${env_player:-${PLAYER:-pi@moode.local}}"
+JUMP="${env_jump:-${JUMP:-}}"
 SSH_OPTS=()
 [ -n "$JUMP" ] && SSH_OPTS=(-J "$JUMP")
 BIN=build-pi/moode-lvgl
