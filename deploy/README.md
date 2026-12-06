@@ -1,0 +1,48 @@
+# moode-lvgl on the player
+
+The native UI and moode's Chromium kiosk are both installed; one file picks
+which one owns the display, at every boot:
+
+| `/boot/firmware/moode-lvgl.enabled` | Display |
+|---|---|
+| present | `moode-lvgl.service` (this app, on tty1, framebuffer + touch) |
+| absent  | `localdisplay.service` (moode's X + Chromium kiosk, as shipped) |
+
+```bash
+sudo moode-lvgl-mode lvgl      # native UI, now and at every boot
+sudo moode-lvgl-mode browser   # browser kiosk, now and at every boot
+moode-lvgl-mode                # which one, and the units' states
+```
+
+**Without SSH:** take the SD card out, delete `moode-lvgl.enabled` from its
+boot partition (FAT, readable on any computer), boot: the browser is back.
+
+moode's web server keeps running either way; phones and laptops are unaffected.
+
+## How (a flag file on the boot partition)
+
+- `moode-lvgl.service`: `ConditionPathExists=/boot/firmware/moode-lvgl.enabled`.
+  Runs as a dynamic user (groups `video`, `input`), on tty1 in `KD_GRAPHICS`
+  (it stops tty1's getty when it starts), cache in `/var/cache/moode-lvgl`, logs in the journal
+  (`journalctl -u moode-lvgl`).
+- `localdisplay.service` is moode's and untouched; a drop-in
+  (`localdisplay.service.d/50-moode-lvgl.conf`) adds the opposite condition, so it
+  also skips when moode itself runs `systemctl start localdisplay`.
+- Nothing edits `cmdline.txt` or `config.txt`. The app reads the panel rotation
+  moode put there (`video=…,rotate=180`) and the touch driver's own inversion.
+
+## Install, update, remove
+
+```bash
+make deploy        # pi-build (Docker) + deploy/deploy.sh
+```
+
+`deploy.sh` copies the binary and these files to `~/moode-lvgl-deploy/` on the
+player (through the jump host: `PLAYER`, `JUMP`), runs `install.sh`, and copies
+the backup it made into `./backups/` (not in git). Every install/uninstall first
+backs up `cmdline.txt`, `config.txt`, `localdisplay.service`, `.xinitrc` and the
+units' states into `/var/backups/moode-lvgl/<time>/`.
+
+```bash
+sudo bash ~/moode-lvgl-deploy/install.sh uninstall   # back to moode as shipped
+```

@@ -1,0 +1,35 @@
+# moode-lvgl.service — the native touch UI on the Pi's display, instead of
+# moode's Chromium kiosk (localdisplay.service). Which of the two runs is
+# decided by /boot/firmware/moode-lvgl.enabled (deploy/README.md):
+#   present → this unit; absent → moode's browser kiosk, as before.
+# Switch with: sudo moode-lvgl-mode lvgl | browser
+[Unit]
+Description=moode-lvgl (native touch UI for moOde)
+After=nginx.service php8.2-fpm.service mpd.service local-fs.target
+ConditionPathExists=/boot/firmware/moode-lvgl.enabled
+ConditionPathExists=/usr/local/bin/moode-lvgl
+# tty1 is ours: the console's getty is stopped in ExecStartPre, not with
+# Conflicts= (that would stop it at every boot, browser mode included).
+
+[Service]
+Type=simple
+DynamicUser=yes
+SupplementaryGroups=video input tty
+# KD_GRAPHICS on tty1 (--vt), so kernel messages don't draw over the UI.
+# Not StandardInput=tty: systemd would wait for tty1 to be free before the
+# ExecStartPre that frees it (getty holds it), a deadlock.
+AmbientCapabilities=CAP_SYS_TTY_CONFIG
+CacheDirectory=moode-lvgl
+StandardOutput=journal
+StandardError=journal
+ExecStartPre=+/bin/systemctl stop --no-block getty@tty1.service
+ExecStartPre=+/bin/chvt 1
+ExecStart=/usr/local/bin/moode-lvgl --url http://localhost --cache /var/cache/moode-lvgl
+# tty1 back to text mode, even after a crash (else its console stays blank)
+ExecStopPost=+/usr/local/bin/moode-lvgl --console-text /dev/tty1
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=5
+
+[Install]
+WantedBy=multi-user.target

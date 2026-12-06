@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# moode-lvgl-mode — which front end owns the Pi's display.
+#   sudo moode-lvgl-mode lvgl      the native UI, now and at every boot
+#   sudo moode-lvgl-mode browser   moode's Chromium kiosk, now and at every boot
+#   moode-lvgl-mode                show the current mode
+# The choice is the file /boot/firmware/moode-lvgl.enabled. Without SSH,
+# delete that file from the SD card's boot partition (FAT, readable on any
+# computer) to get the browser back.
+set -euo pipefail
+FLAG=/boot/firmware/moode-lvgl.enabled
+
+case "${1:-status}" in
+status)
+    if [ -e "$FLAG" ]; then echo "mode: lvgl"; else echo "mode: browser"; fi
+    printf 'moode-lvgl:   %s\nlocaldisplay: %s\n' \
+        "$(systemctl is-active moode-lvgl || true)" "$(systemctl is-active localdisplay || true)"
+    exit 0 ;;
+lvgl|browser) ;;
+*) echo "usage: $0 [status|lvgl|browser]" >&2; exit 2 ;;
+esac
+
+[ "$(id -u)" -eq 0 ] || { echo "moode-lvgl-mode: run as root (sudo)" >&2; exit 1; }
+
+if [ "$1" = lvgl ]; then
+    touch "$FLAG"
+    sync
+    systemctl stop localdisplay.service
+    systemctl start moode-lvgl.service
+else
+    rm -f "$FLAG"
+    sync
+    systemctl stop moode-lvgl.service || true
+    systemctl start getty@tty1.service || true
+    systemctl start localdisplay.service
+fi
+exec "$0" status
