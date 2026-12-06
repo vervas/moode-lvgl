@@ -713,6 +713,9 @@ static void update_status(void)
 
     const char *name = show ? show->name : (s->album[0] ? s->album : (s->valid ? "Nothing playing" : ""));
     const char *title = g_pending ? "Tuning in…" : (!s->valid ? "" : !playing ? "Stopped" : s->title);
+    /* moode's title when a stream sends no metadata: show the genre instead */
+    if (!strcmp(title, "Radio station"))   /* DEFAULT_RADIO_TITLE */
+        title = show && show->genre[0] ? show->genre : "";
     if (!strcmp(title, name)) title = "";
 
     lv_label_set_text(g_bar_name, name);
