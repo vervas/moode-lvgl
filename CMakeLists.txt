@@ -56,6 +56,7 @@ add_executable(moode-lvgl
     src/imgconv.c
     src/theme.c
     src/ui.c
+    src/screen.c
     src/script.c
     src/font_body_16.c
     src/font_body_18.c
