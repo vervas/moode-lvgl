@@ -28,6 +28,7 @@
 #ifdef MOODE_USE_SDL
 #  include "src/drivers/sdl/lv_sdl_window.h"
 #  include "src/drivers/sdl/lv_sdl_mouse.h"
+#  include <SDL2/SDL.h>
 #endif
 #ifdef MOODE_USE_FB
 #  include "src/drivers/display/fb/lv_linux_fbdev.h"
@@ -52,6 +53,22 @@ static void io_timer_cb(lv_timer_t *t)
     moode_tick();
     logos_tick();
 }
+
+#ifdef MOODE_USE_SDL
+/* High-DPI check (conf/sdl_hidpi.h): 2x the window on a Retina screen */
+static void log_pixels(lv_timer_t *t)
+{
+    SDL_Renderer *r = lv_sdl_window_get_renderer(lv_timer_get_user_data(t));
+    int ww = 0, wh = 0, pw = 0, ph = 0;
+    SDL_Window *win = r ? SDL_RenderGetWindow(r) : NULL;
+    if (win) {
+        SDL_GetWindowSize(win, &ww, &wh);
+        SDL_GetRendererOutputSize(r, &pw, &ph);
+    }
+    fprintf(stderr, "moode-lvgl: window %dx%d points, %dx%d pixels %s\n", ww, wh, pw, ph,
+            win ? "" : SDL_GetError());
+}
+#endif
 
 static void usage(const char *argv0)
 {
@@ -138,6 +155,7 @@ int main(int argc, char **argv)
     disp = lv_sdl_window_create(w, h);
     lv_sdl_window_set_title(disp, "moode-lvgl");
     lv_sdl_mouse_create();
+    lv_timer_set_repeat_count(lv_timer_create(log_pixels, 300, disp), 1);
     (void)fbdev; (void)touch;
 #else
     (void)w; (void)h;
