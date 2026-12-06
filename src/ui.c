@@ -55,6 +55,11 @@ static lv_obj_t *g_np_play, *g_np_slider, *g_np_vol;
 static char *g_np_logo_url;
 static bool g_dragging_volume;
 
+/* Renderer overlay (AirPlay, Spotify, …: they own the output) */
+static lv_obj_t *g_rd, *g_rd_kicker, *g_rd_ph, *g_rd_ph_lbl, *g_rd_img, *g_rd_title, *g_rd_artist;
+static lv_obj_t *g_rd_album, *g_rd_format, *g_rd_btn, *g_rd_note;
+static char *g_rd_cover_url;
+
 /* Tapped, not confirmed by a status yet: shows as playing meanwhile */
 static const station_t *g_pending;
 static uint32_t g_pending_at;
@@ -95,6 +100,30 @@ static lv_obj_t *icon_button(lv_obj_t *parent, int size, const char *icon, bool 
     lv_obj_center(l);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
     return b;
+}
+
+/* Text wrapped to at most max_lines, "…" after that; hidden when empty.
+ * (LV_LABEL_LONG_DOT only wraps within a fixed height, so size it here.) */
+static void set_lines(lv_obj_t *l, const char *text, int max_lines)
+{
+    if (!text || !*text) {
+        lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+        lv_label_set_text(l, "");
+        return;
+    }
+    lv_obj_remove_flag(l, LV_OBJ_FLAG_HIDDEN);
+    const lv_font_t *f = lv_obj_get_style_text_font(l, 0);
+    int32_t ls = lv_obj_get_style_text_line_space(l, 0);
+    int32_t ltr = lv_obj_get_style_text_letter_space(l, 0);
+    lv_point_t sz;
+    lv_text_get_size(&sz, text, f, ltr, ls, lv_obj_get_width(l), LV_TEXT_FLAG_NONE);
+    int32_t line_h = lv_font_get_line_height(f) + ls;
+    int lines = (sz.y + ls) / line_h;
+    if (lines < 1) lines = 1;
+    if (lines > max_lines) lines = max_lines;
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_set_height(l, lines * line_h - ls);
+    lv_label_set_text(l, text);
 }
 
 static void set_button_icon(lv_obj_t *b, const char *icon)
@@ -398,12 +427,10 @@ static void build_np(lv_obj_t *scr)
     g_np_name = label(col, &font_title_34, C_TEXT, "");
     lv_obj_set_width(g_np_name, col_w);
     lv_label_set_long_mode(g_np_name, LV_LABEL_LONG_DOT);
-    lv_obj_set_height(g_np_name, 2 * 44);
 
     g_np_title = label(col, &font_body_22, C_TEXT, "");
     lv_obj_set_width(g_np_title, col_w);
     lv_label_set_long_mode(g_np_title, LV_LABEL_LONG_DOT);
-    lv_obj_set_style_max_height(g_np_title, 3 * 30, 0);
 
     g_np_meta = label(col, &font_body_16, C_MUTED, "");
     lv_obj_set_width(g_np_meta, col_w);
@@ -433,6 +460,121 @@ static void build_np(lv_obj_t *scr)
     (void)vu;
     g_np_vol = label(ctl, &font_body_22, C_MUTED, "");
     lv_obj_set_width(g_np_vol, 40);
+}
+
+/* --------------------------------------------------------------- renderer */
+
+static void on_disconnect(lv_event_t *e)
+{
+    if (!moode_renderer()->disconnecting) moode_disconnect_renderer();
+}
+
+static void build_renderer(lv_obj_t *scr)
+{
+    g_rd = lv_obj_create(scr);
+    lv_obj_remove_style_all(g_rd);
+    lv_obj_set_size(g_rd, g_w, g_h);
+    lv_obj_set_style_bg_opa(g_rd, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(g_rd, lv_color_hex(C_BG), 0);
+    lv_obj_remove_flag(g_rd, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(g_rd, LV_OBJ_FLAG_HIDDEN | LV_OBJ_FLAG_CLICKABLE);   /* swallow taps */
+
+    int logo_x = 48;
+    g_rd_img = logo_box(g_rd, LOGO_LG, &font_title_34, &g_rd_ph, &g_rd_ph_lbl);
+    lv_obj_align(g_rd_ph, LV_ALIGN_LEFT_MID, logo_x, 0);
+
+    int col_x = logo_x + LOGO_LG + 40, col_w = g_w - col_x - 32;
+    lv_obj_t *col = plain(g_rd);
+    lv_obj_set_pos(col, col_x, 0);
+    lv_obj_set_size(col, col_w, g_h);
+    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_row(col, 8, 0);
+
+    g_rd_kicker = label(col, &font_body_16, C_ACCENT, "");
+    lv_obj_set_style_text_letter_space(g_rd_kicker, 2, 0);
+
+    g_rd_title = label(col, &font_title_34, C_TEXT, "");
+    lv_obj_set_width(g_rd_title, col_w);
+    lv_label_set_long_mode(g_rd_title, LV_LABEL_LONG_DOT);
+
+    g_rd_artist = label(col, &font_body_22, C_TEXT, "");
+    lv_obj_set_width(g_rd_artist, col_w);
+    lv_label_set_long_mode(g_rd_artist, LV_LABEL_LONG_DOT);
+
+    g_rd_album = label(col, &font_body_18, C_MUTED, "");
+    lv_obj_set_width(g_rd_album, col_w);
+    lv_label_set_long_mode(g_rd_album, LV_LABEL_LONG_DOT);
+
+    g_rd_format = label(col, &font_body_16, C_MUTED, "");
+
+    g_rd_btn = lv_obj_create(col);
+    lv_obj_remove_style_all(g_rd_btn);
+    lv_obj_add_style(g_rd_btn, &st_accent_btn, 0);
+    lv_obj_add_style(g_rd_btn, &st_accent_btn_pr, LV_STATE_PRESSED);
+    lv_obj_set_style_text_font(g_rd_btn, &font_body_22, 0);
+    lv_obj_set_style_pad_hor(g_rd_btn, 28, 0);
+    lv_obj_set_style_pad_ver(g_rd_btn, 16, 0);
+    lv_obj_set_style_bg_color(g_rd_btn, lv_color_hex(C_SURFACE_HI), LV_STATE_DISABLED);
+    lv_obj_set_style_text_color(g_rd_btn, lv_color_hex(C_MUTED), LV_STATE_DISABLED);
+    lv_obj_set_style_margin_top(g_rd_btn, 18, 0);
+    lv_obj_set_size(g_rd_btn, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_remove_flag(g_rd_btn, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(g_rd_btn, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(g_rd_btn, 8);
+    lv_label_create(g_rd_btn);
+    lv_obj_add_event_cb(g_rd_btn, on_disconnect, LV_EVENT_CLICKED, NULL);
+
+    g_rd_note = label(col, &font_body_18, C_MUTED, "");
+    lv_obj_set_width(g_rd_note, col_w);
+    lv_label_set_long_mode(g_rd_note, LV_LABEL_LONG_WRAP);
+}
+
+static void update_renderer(void)
+{
+    const renderer_t *r = moode_renderer();
+    if (r->kind == R_NONE) {
+        lv_obj_add_flag(g_rd, LV_OBJ_FLAG_HIDDEN);
+        show_logo(g_rd_img, &g_rd_cover_url, NULL, LOGO_LG);
+        return;
+    }
+    lv_obj_remove_flag(g_rd, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(g_rd);
+
+    char kicker[96], upper[64];
+    snprintf(upper, sizeof upper, "%s", r->name);
+    for (char *p = upper; *p; p++) if (*p >= 'a' && *p <= 'z') *p -= 32;
+    snprintf(kicker, sizeof kicker, ICON_TOWER "  %s ACTIVE", upper);
+    lv_label_set_text(g_rd_kicker, kicker);
+
+    bool meta = r->title[0] != '\0';
+    char fallback[96];
+    snprintf(fallback, sizeof fallback, "%s is playing", r->name);
+    set_lines(g_rd_title, meta ? r->title : fallback, 2);
+    set_lines(g_rd_artist, r->artist, 2);
+    set_lines(g_rd_album, r->album, 1);
+    set_lines(g_rd_format, r->format, 1);
+
+    set_placeholder(g_rd_ph, g_rd_ph_lbl, r->name);
+    show_logo(g_rd_img, &g_rd_cover_url, r->cover[0] ? strdup(r->cover) : NULL, LOGO_LG);
+
+    if (r->action) {
+        lv_obj_remove_flag(g_rd_btn, LV_OBJ_FLAG_HIDDEN);
+        char txt[64];
+        if (r->disconnecting)
+            snprintf(txt, sizeof txt, "%s", !strcmp(r->action, "Turn off") ? "Turning off…" : "Disconnecting…");
+        else
+            snprintf(txt, sizeof txt, ICON_CLOSE "  %s", r->action);
+        lv_label_set_text(lv_obj_get_child(g_rd_btn, 0), txt);
+        if (r->disconnecting) lv_obj_add_state(g_rd_btn, LV_STATE_DISABLED);
+        else lv_obj_remove_state(g_rd_btn, LV_STATE_DISABLED);
+        lv_label_set_text(g_rd_note, "");
+    } else {
+        lv_obj_add_flag(g_rd_btn, LV_OBJ_FLAG_HIDDEN);
+        lv_label_set_text(g_rd_note, r->kind == R_BLUETOOTH
+                          ? "Disconnect on the phone, or in moOde's Bluetooth Control."
+                          : "Switch the input back in moOde's Audio settings.");
+    }
 }
 
 /* ------------------------------------------------------------------ build */
@@ -550,9 +692,10 @@ void ui_create(void)
 
     build_bar(scr);
     build_np(scr);
+    build_renderer(scr);
 
     select_tab(TAB_FAV);
-    ui_on_moode(MOODE_EV_CONN | MOODE_EV_STATUS);
+    ui_on_moode(MOODE_EV_CONN | MOODE_EV_STATUS | MOODE_EV_RENDERER);
 }
 
 /* --------------------------------------------------------------- updates */
@@ -574,8 +717,8 @@ static void update_status(void)
 
     lv_label_set_text(g_bar_name, name);
     lv_label_set_text(g_bar_title, title);
-    lv_label_set_text(g_np_name, name);
-    lv_label_set_text(g_np_title, title);
+    set_lines(g_np_name, name, 2);
+    set_lines(g_np_title, title, 3);
 
     char meta[160] = "";
     if (show) {
@@ -585,7 +728,7 @@ static void update_status(void)
         if (show->genre[0] && n < (int)sizeof meta) n += snprintf(meta + n, sizeof meta - n, "%s%s", n ? "  ·  " : "", show->genre);
         if (show->country[0] && n < (int)sizeof meta) snprintf(meta + n, sizeof meta - n, "%s%s", n ? "  ·  " : "", show->country);
     }
-    lv_label_set_text(g_np_meta, meta);
+    set_lines(g_np_meta, meta, 1);
 
     set_placeholder(g_bar_ph, g_bar_ph_lbl, name);
     set_placeholder(g_np_ph, g_np_ph_lbl, name);
@@ -652,6 +795,7 @@ void ui_on_moode(unsigned ev)
         }
     }
     if (ev & (MOODE_EV_STATUS | MOODE_EV_STATIONS | MOODE_EV_RECENT)) update_status();
+    if (ev & MOODE_EV_RENDERER) update_renderer();
 }
 
 void ui_on_logo_ready(void)
@@ -663,4 +807,6 @@ void ui_on_logo_ready(void)
         lv_image_set_src(g_bar_img, p);
     if (g_np_logo_url && !lv_image_get_src(g_np_img) && (p = logos_get(g_np_logo_url, LOGO_LG)))
         lv_image_set_src(g_np_img, p);
+    if (g_rd_cover_url && !lv_image_get_src(g_rd_img) && (p = logos_get(g_rd_cover_url, LOGO_LG)))
+        lv_image_set_src(g_rd_img, p);
 }

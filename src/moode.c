@@ -403,6 +403,208 @@ void moode_set_volume(int vol)
     index_cmd(cmd, on_volume);
 }
 
+/* --------------------------------------------------------------- renderers */
+
+/* moode's names: <prefix>active in cfg_system and in the front-end commands
+ * (<prefix>active1 / 0), the disconnect job, and the metadata command. */
+static const struct {
+    const char *prefix;
+    renderer_kind_t kind;
+    const char *name;
+    const char *job;       /* NULL: not from the overlay (Bluetooth, input) */
+    const char *action;
+    const char *meta;      /* renderer.php command, or NULL */
+} RENDERERS[] = {
+    { "apl",  R_AIRPLAY,     "AirPlay",            "airplaysvc",   "Disconnect", "get_aplmeta" },
+    { "spot", R_SPOTIFY,     "Spotify Connect",    "spotifysvc",   "Disconnect", "get_spotmeta" },
+    { "deez", R_DEEZER,      "Deezer Connect",     "deezersvc",    "Disconnect", "get_deezmeta" },
+    { "bt",   R_BLUETOOTH,   "Bluetooth",          NULL,           NULL,         NULL },
+    { "sl",   R_SQUEEZELITE, "Squeezelite",        "slsvc",        "Turn off",   NULL },
+    { "pa",   R_PLEXAMP,     "Plexamp",            "pasvc",        "Turn off",   NULL },
+    { "rb",   R_ROON,        "RoonBridge",         "rbrestart",    "Disconnect", NULL },
+    { "rx",   R_MULTIROOM,   "Multiroom receiver", "multiroom_rx", "Turn off",   NULL },
+    { "inp",  R_INPUT,       "Input",              NULL,           NULL,         NULL },
+};
+#define NRENDERERS (int)(sizeof RENDERERS / sizeof RENDERERS[0])
+
+static bool g_ractive[NRENDERERS];
+static renderer_t g_renderer;
+static int g_rcur = -1;                 /* RENDERERS index shown, -1 none */
+static http_req_t *g_cmd_req, *g_cfg_req, *g_meta_req;
+static long long g_cmd_at, g_cfg_at, g_disconnect_at;
+static char g_input_name[64] = "Input";
+
+static void load_meta(void);
+
+/* The first active renderer (moode only lets one have the output). */
+static void pick_renderer(void)
+{
+    int cur = -1;
+    for (int i = 0; i < NRENDERERS && cur < 0; i++)
+        if (g_ractive[i]) cur = i;
+    if (cur == g_rcur) return;
+    g_rcur = cur;
+    memset(&g_renderer, 0, sizeof g_renderer);
+    if (cur >= 0) {
+        g_renderer.kind = RENDERERS[cur].kind;
+        g_renderer.name = RENDERERS[cur].kind == R_INPUT ? g_input_name : RENDERERS[cur].name;
+        g_renderer.action = RENDERERS[cur].job ? RENDERERS[cur].action : NULL;
+        fprintf(stderr, "moode: %s active\n", g_renderer.name);
+        load_meta();
+    } else {
+        fprintf(stderr, "moode: no renderer active\n");
+    }
+    g_disconnect_at = 0;
+    emit(MOODE_EV_RENDERER);
+}
+
+static void set_active(const char *prefix, bool on)
+{
+    for (int i = 0; i < NRENDERERS; i++)
+        if (!strcmp(RENDERERS[i].prefix, prefix)) g_ractive[i] = on;
+}
+
+/* "title~~~artist~~~album~~~duration~~~cover(s)~~~format[~~~decoder]" */
+static void on_meta(int status, const char *body, size_t len, void *ud)
+{
+    g_meta_req = NULL;
+    if (status != 200 || !body || g_rcur < 0) return;
+    cJSON *j = cJSON_ParseWithLength(body, len);
+    const char *txt = cJSON_IsString(j) ? j->valuestring : NULL;
+    if (!txt) { cJSON_Delete(j); return; }
+    char *copy = strdup(txt);
+    char *f[7] = { 0 };
+    int n = 0;
+    for (char *p = copy; p && n < 7; n++) {
+        f[n] = p;
+        char *sep = strstr(p, "~~~");
+        if (sep) { *sep = '\0'; p = sep + 3; } else p = NULL;
+    }
+    renderer_t *r = &g_renderer;
+    snprintf(r->title, sizeof r->title, "%s", f[0] ? f[0] : "");
+    snprintf(r->artist, sizeof r->artist, "%s", f[1] ? f[1] : "");
+    snprintf(r->album, sizeof r->album, "%s", f[2] ? f[2] : "");
+    snprintf(r->format, sizeof r->format, "%s", f[5] ? f[5] : "");
+    char *nl = strchr(r->format, '\n');
+    if (nl) *nl = '\0';
+    /* Covers: Spotify lists 640/300/64 px URLs one per line; take the 300
+     * one (closest to the 250 shown). AirPlay's is a path under moode. */
+    r->cover[0] = '\0';
+    if (f[4] && *f[4]) {
+        char *pick = f[4], *line = f[4];
+        while (line && *line) {
+            char *end = strchr(line, '\n');
+            if (end) *end = '\0';
+            if (strstr(line, "1e02")) pick = line;
+            line = end ? end + 1 : NULL;
+        }
+        if (!strncmp(pick, "http", 4)) snprintf(r->cover, sizeof r->cover, "%s", pick);
+        else snprintf(r->cover, sizeof r->cover, "%s%s", g_base, pick);
+    }
+    free(copy);
+    cJSON_Delete(j);
+    emit(MOODE_EV_RENDERER);
+}
+
+static void load_meta(void)
+{
+    if (g_rcur < 0 || !RENDERERS[g_rcur].meta) return;
+    if (g_meta_req) http_cancel(g_meta_req);
+    char path[96];
+    snprintf(path, sizeof path, "command/renderer.php?cmd=%s", RENDERERS[g_rcur].meta);
+    char *u = url_for(path);
+    g_meta_req = http_get(u, 15, on_meta, NULL);
+    free(u);
+}
+
+static void on_cfg(int status, const char *body, size_t len, void *ud)
+{
+    g_cfg_req = NULL;
+    g_cfg_at = now_ms() + 60000;   /* safety net beside engine-cmd */
+    cJSON *o = (status == 200 && body) ? cJSON_ParseWithLength(body, len) : NULL;
+    if (!cJSON_IsObject(o)) { cJSON_Delete(o); return; }
+    for (int i = 0; i < NRENDERERS; i++) {
+        char key[32];
+        snprintf(key, sizeof key, "%sactive", RENDERERS[i].prefix);
+        g_ractive[i] = !strcmp(jstr(o, key), "1");
+    }
+    /* MOODE_FAKE_RENDERER=spot|apl|bt|…: show that renderer as active (with
+     * moode's real last metadata) for testing; Disconnect then only logs. */
+    const char *fake = getenv("MOODE_FAKE_RENDERER");
+    if (fake && *fake) set_active(fake, true);
+    /* The input source's name (e.g. "Analog"), for R_INPUT */
+    snprintf(g_input_name, sizeof g_input_name, "%s input", jstr(o, "audioin"));
+    cJSON_Delete(o);
+    pick_renderer();
+}
+
+static void load_cfg(void)
+{
+    if (g_cfg_req) return;
+    char *u = url_for("command/cfg-table.php?cmd=get_cfg_system");
+    g_cfg_req = http_get(u, 20, on_cfg, NULL);
+    free(u);
+}
+
+/* engine-cmd.php: moode's push channel. Each request opens a listening
+ * socket on the Pi (registered in /tmp/moode_portfile) and answers with
+ * the next front-end command, as a JSON string. */
+static void on_cmd(int status, const char *body, size_t len, void *ud)
+{
+    g_cmd_req = NULL;
+    cJSON *j = (status == 200 && body) ? cJSON_ParseWithLength(body, len) : NULL;
+    if (!cJSON_IsString(j)) {
+        cJSON_Delete(j);
+        g_cmd_at = now_ms() + 3000;
+        load_cfg();    /* we may have missed something meanwhile */
+        return;
+    }
+    const char *cmd = j->valuestring;
+    size_t n = strcspn(cmd, ",");
+    if (n > 7 && !strncmp(cmd + n - 7, "active", 6) && (cmd[n - 1] == '0' || cmd[n - 1] == '1')) {
+        char prefix[16];
+        snprintf(prefix, sizeof prefix, "%.*s", (int)(n - 7), cmd);
+        if (strcmp(prefix, "scn") != 0) {      /* scnactive = screen saver */
+            set_active(prefix, cmd[n - 1] == '1');
+            pick_renderer();
+            if (!strcmp(prefix, "inp")) load_cfg();   /* for the input's name */
+        }
+    } else if (!strncmp(cmd, "update_", 7) && n > 11 && !strncmp(cmd + n - 4, "meta", 4)) {
+        load_meta();
+    }
+    cJSON_Delete(j);
+    g_cmd_at = now_ms();
+}
+
+static void start_cmd_poll(void)
+{
+    char *u = url_for("engine-cmd.php");
+    /* Waits for the next command, however long; re-armed hourly. */
+    g_cmd_req = http_get(u, 3600, on_cmd, NULL);
+    free(u);
+}
+
+const renderer_t *moode_renderer(void) { return &g_renderer; }
+
+void moode_disconnect_renderer(void)
+{
+    if (g_rcur < 0 || !RENDERERS[g_rcur].job) return;
+    char form[64];
+    snprintf(form, sizeof form, "job=%s", RENDERERS[g_rcur].job);
+    const char *fake = getenv("MOODE_FAKE_RENDERER");
+    if (fake && *fake) {
+        fprintf(stderr, "moode: (fake) would POST renderer.php?cmd=disconnect_renderer %s\n", form);
+    } else {
+        char *u = url_for("command/renderer.php?cmd=disconnect_renderer");
+        http_post_form(u, form, 20, on_command, (void *)"disconnect_renderer");
+        free(u);
+    }
+    g_renderer.disconnecting = true;
+    g_disconnect_at = now_ms() + 15000;   /* then believe moode again */
+    g_cfg_at = now_ms() + 3000;           /* and double-check soon */
+    emit(MOODE_EV_RENDERER);
+}
+
 /* ----------------------------------------------------------------- general */
 
 void moode_init(const char *base_url, moode_listener_t listener)
@@ -415,7 +617,9 @@ void moode_init(const char *base_url, moode_listener_t listener)
     g_status.song = -1;
     snprintf(g_error, sizeof g_error, "Connecting…");
     load_stations();
+    load_cfg();
     g_poll_at = 1;
+    g_cmd_at = 1;
 }
 
 void moode_tick(void)
@@ -430,6 +634,19 @@ void moode_tick(void)
         load_stations();
     }
     if (g_queue_dirty && !g_queue_req) load_queue();
+    if (!g_cmd_req && g_cmd_at && t >= g_cmd_at) {
+        g_cmd_at = 0;
+        start_cmd_poll();
+    }
+    if (!g_cfg_req && g_cfg_at && t >= g_cfg_at) {
+        g_cfg_at = 0;
+        load_cfg();
+    }
+    if (g_disconnect_at && t >= g_disconnect_at) {
+        g_disconnect_at = 0;
+        g_renderer.disconnecting = false;
+        emit(MOODE_EV_RENDERER);
+    }
 }
 
 const char *moode_base_url(void) { return g_base; }
