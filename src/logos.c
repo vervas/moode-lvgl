@@ -3,6 +3,7 @@
 #include "http.h"
 #include "imgconv.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -60,11 +61,39 @@ static int mkdir_p(const char *dir)
     return (mkdir(tmp, 0755) != 0 && errno != EEXIST) ? -1 : 0;
 }
 
+/* Renderer covers change with every track, so the cache would only grow:
+ * drop anything older than PRUNE_DAYS (station logos then come back on
+ * their next showing), and leftovers of interrupted downloads. */
+#define PRUNE_DAYS 30
+static void prune(void)
+{
+    DIR *d = opendir(g_dir);
+    if (!d) return;
+    time_t cutoff = time(NULL) - PRUNE_DAYS * 86400;
+    int n = 0;
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        size_t len = strlen(e->d_name);
+        bool ours = len > 4 && (!strcmp(e->d_name + len - 4, ".bin") || !strcmp(e->d_name + len - 4, ".src") ||
+                                !strcmp(e->d_name + len - 5, ".part"));
+        if (!ours) continue;
+        char path[1024];
+        snprintf(path, sizeof path, "%s/%s", g_dir, e->d_name);
+        struct stat sb;
+        if (stat(path, &sb) != 0) continue;
+        bool stale = strcmp(e->d_name + len - 4, ".bin") != 0 || sb.st_mtime < cutoff;
+        if (stale && remove(path) == 0) n++;
+    }
+    closedir(d);
+    if (n) fprintf(stderr, "logos: pruned %d old files\n", n);
+}
+
 void logos_init(const char *cache_dir, logos_ready_cb_t ready)
 {
     snprintf(g_dir, sizeof g_dir, "%s", cache_dir);
     if (mkdir_p(g_dir) != 0) fprintf(stderr, "logos: can't create %s\n", g_dir);
     g_ready = ready;
+    prune();
 }
 
 static logo_t *lookup(const char *url, int size)
