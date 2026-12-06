@@ -28,8 +28,9 @@ moode's web server keeps running either way; phones and laptops are unaffected.
 - `localdisplay.service` is moode's and untouched; a drop-in
   (`localdisplay.service.d/50-moode-lvgl.conf`) adds the opposite condition, so it
   also skips when moode itself runs `systemctl start localdisplay`.
-- Nothing edits `cmdline.txt` or `config.txt`. The app reads the panel rotation
-  moode put there (`video=…,rotate=180`) and the touch driver's own inversion.
+- Nothing edits `cmdline.txt` or `config.txt`. moode's panel rotation there
+  (`video=…,rotate=180`) already applies to the framebuffer, and its touch
+  inversion (`invx,invy`) to the touch driver, so the app needs neither.
 
 ## Install, update, remove
 

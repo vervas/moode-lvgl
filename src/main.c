@@ -84,7 +84,7 @@ static void usage(const char *argv0)
             "  --size   window size, SDL2 only (default 800x480)\n"
             "  --fb     framebuffer, FB only (default /dev/fb0)\n"
             "  --touch  touch input, FB only (default: the first touchscreen found)\n"
-            "  --rotate 0|90|180|270, FB only (default: video=…,rotate=N from the kernel command line)\n"
+            "  --rotate 0|90|180|270, FB only: turn the UI on top of what the kernel does (default 0)\n"
             "  --touch-raw  FB: touch reports panel coordinates (default: already rotated by its driver)\n"
             "  --vt TTY  FB: the console to put in graphics mode (default /dev/tty1)\n"
             "  --console-text TTY  FB: put TTY back in text mode and exit\n"
@@ -122,24 +122,6 @@ static const char *find_touch(char *out, size_t n)  /* out: >= 280 bytes */
 #endif
 
 #ifdef MOODE_USE_FB
-/* The rotation moode set for the panel: video=DSI-1:800x480@60,rotate=180
- * on the kernel command line (X applies it; a raw framebuffer doesn't). */
-static int cmdline_rotation(void)
-{
-    char buf[2048] = "";
-    FILE *f = fopen("/proc/cmdline", "r");
-    if (!f) return 0;
-    size_t n = fread(buf, 1, sizeof buf - 1, f);
-    fclose(f);
-    buf[n] = '\0';
-    const char *v = strstr(buf, "video=");
-    const char *r = v ? strstr(v, "rotate=") : NULL;
-    const char *sp = v ? strchr(v, ' ') : NULL;
-    if (!r || (sp && r > sp)) return 0;
-    return atoi(r + 7);
-}
-
-/* Console in graphics mode: no kernel messages or cursor drawn over us. */
 /* vt: e.g. /dev/tty1 (the unit gives group tty and CAP_SYS_TTY_CONFIG;
  * write access is enough for the ioctl). */
 static int g_kd_fd = -1;
@@ -202,7 +184,9 @@ int main(int argc, char **argv)
     const char *touch = "auto";
     const char *script = NULL;
     const char *vt = "/dev/tty1";
-    int rotate = -1;              /* -1: from the kernel command line */
+    /* 0: the kernel's framebuffer already applies moode's video=…,rotate=N
+     * (checked on the 7" panel), and the touch driver its invx,invy. */
+    int rotate = 0;
     bool touch_raw = false;
 
     for (int i = 1; i < argc; i++) {
@@ -259,7 +243,6 @@ int main(int argc, char **argv)
     console_graphics(vt, true);
     disp = lv_linux_fbdev_create();
     lv_linux_fbdev_set_file(disp, fbdev);
-    if (rotate < 0) rotate = cmdline_rotation();
     if (rotate == 180) lv_display_set_rotation(disp, LV_DISPLAY_ROTATION_180);
     else if (rotate == 90) lv_display_set_rotation(disp, LV_DISPLAY_ROTATION_90);
     else if (rotate == 270) lv_display_set_rotation(disp, LV_DISPLAY_ROTATION_270);
