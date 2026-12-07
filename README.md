@@ -53,5 +53,10 @@ License, or (at your option) any later version. See [LICENSE](LICENSE).
 
 It contains no moode code: it talks to moode's web API (moOde itself is GPL-3.0-or-later).
 Bundled: [LVGL](https://github.com/lvgl/lvgl) and [cJSON](https://github.com/DaveGamble/cJSON) (MIT),
-[stb_image](https://github.com/nothings/stb) (MIT / public domain), the Didact Gothic and M PLUS
-Rounded 1c fonts (SIL OFL 1.1, `fonts/`), and Font Awesome glyphs via LVGL (SIL OFL 1.1).
+[stb_image](https://github.com/nothings/stb) (MIT / public domain), and fonts converted into
+`src/font_*.c`, with their licences in `fonts/`:
+[Didact Gothic](https://github.com/ossobuffo/didact-gothic) and
+[M PLUS Rounded 1c](https://github.com/coz-m/MPLUS_FONTS) (SIL OFL 1.1),
+[DejaVu Sans](https://dejavu-fonts.github.io) (Bitstream Vera licence; DejaVu changes public domain),
+and [Font Awesome Free](https://fontawesome.com) 5 icons (SIL OFL 1.1 for the font), the last two from
+LVGL's `scripts/built_in_font/`.
