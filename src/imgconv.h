@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* imgconv.h — any JPEG (baseline or progressive) / PNG → an LVGL .bin of
  * size×size in the display's native colour format (RGB565 on the Pi,
  * XRGB8888 on the desktop), fitted whole and centred on a background

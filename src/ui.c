@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* ui.c — see ui.h
  *
  * Layout (800×480, adapts to the display's size):

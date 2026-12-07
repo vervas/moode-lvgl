@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # moode-lvgl — a native LVGL front end for moOde (radio subset)
 #
 #   make build   — configure + build (SDL2 on macOS/Linux desktops, FB on the Pi)

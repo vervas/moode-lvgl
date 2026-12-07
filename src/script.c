@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* script.c — see script.h */
 #include "script.h"
 

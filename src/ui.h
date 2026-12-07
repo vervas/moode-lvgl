@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* ui.h — the radio screens: a tile grid of stations (Favourites / All /
  * Recent), a now-playing bar, and a full Now Playing view. */
 #ifndef MOODE_UI_H

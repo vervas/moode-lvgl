@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* sdl_hidpi.h — SDL.h for LVGL's SDL driver (LV_SDL_INCLUDE_PATH), with
  * every window created high-DPI.
  *

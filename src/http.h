@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* http.h — async HTTP on curl_multi, driven from the LVGL main thread.
  *
  * Every request completes through its callback, on the main thread, from

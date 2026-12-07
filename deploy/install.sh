@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # install.sh — install moode-lvgl on a moOde player, beside the browser
 # kiosk (deploy/README.md). Run on the Pi as root, from the directory
 # deploy.sh copied:

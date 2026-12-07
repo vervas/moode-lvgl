@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Build environment for the Pi binary: Debian bookworm arm64, the same
 # release (glibc 2.36, libcurl 7.88) as moOde 9 / Raspberry Pi OS bookworm.
 # Build it with:

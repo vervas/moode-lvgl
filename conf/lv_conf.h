@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
 /**
  * @file lv_conf.h
  * moode-lvgl LVGL configuration for v9.2.x

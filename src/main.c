@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* moode-lvgl — a native LVGL front end for moOde audio player.
  *
  * Talks to moode's own web API (see moode.h), so moode's server keeps

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* moode.h — the slice of moOde's web API this UI uses (radio + transport).
  *
  * Everything goes through moode's own PHP endpoints, the same ones its web

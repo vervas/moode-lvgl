@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* logos.h — station logos, downloaded once into a disk cache.
  *
  * logos_get() answers from memory; a miss queues a download (a few at a

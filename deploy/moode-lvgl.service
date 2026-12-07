@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # moode-lvgl.service — the native touch UI on the Pi's display, instead of
 # moode's Chromium kiosk (localdisplay.service). Which of the two runs is
 # decided by /boot/firmware/moode-lvgl.enabled (deploy/README.md):

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* moode.c — see moode.h */
 #include "moode.h"
 #include "http.h"

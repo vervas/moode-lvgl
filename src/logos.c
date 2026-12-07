@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* logos.c — see logos.h */
 #include "logos.h"
 #include "http.h"

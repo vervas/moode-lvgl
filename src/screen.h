@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* screen.h — dim the screen after a while untouched, then turn it off.
  *
  * On the Pi: the panel's backlight (/sys/class/backlight/<first>), which

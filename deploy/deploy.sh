@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # deploy.sh — copy build-pi/moode-lvgl and deploy/ to the player and run
 # install.sh there (make deploy builds first). Doesn't change the mode.
 # PLAYER (default pi@moode.local) and JUMP (an ssh jump host, default none)

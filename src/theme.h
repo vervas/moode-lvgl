@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* theme.h — the look: a dark, warm "radio dial" palette, fonts, styles.
  * Kept cheap for a Pi 3: flat fills, no shadows, gradients or opacity. */
 #ifndef MOODE_THEME_H

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # moode-lvgl-mode — which front end owns the Pi's display.
 #   sudo moode-lvgl-mode lvgl      the native UI, now and at every boot
 #   sudo moode-lvgl-mode browser   moode's Chromium kiosk, now and at every boot
