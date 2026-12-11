@@ -21,9 +21,10 @@ void http_tick(void);
 
 /* timeout_s 0 = none (long polls). */
 http_req_t *http_get(const char *url, long timeout_s, http_cb_t cb, void *ud);
-/* form: an application/x-www-form-urlencoded body (copied). */
-http_req_t *http_post_form(const char *url, const char *form, long timeout_s,
-                           http_cb_t cb, void *ud);
+/* form: an application/x-www-form-urlencoded body (copied).
+ * cookie: a Cookie header value such as "PHPSESSID=…" (copied), or NULL. */
+http_req_t *http_post_form(const char *url, const char *form, const char *cookie,
+                           long timeout_s, http_cb_t cb, void *ud);
 /* Saves the body to path (via path.part, renamed only on a 200). */
 http_req_t *http_download(const char *url, const char *path, long timeout_s,
                           http_cb_t cb, void *ud);

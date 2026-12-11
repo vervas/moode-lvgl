@@ -92,7 +92,11 @@ static struct http_req *start(const char *url, long timeout_s, http_cb_t cb, voi
     curl_easy_setopt(r->easy, CURLOPT_TIMEOUT, timeout_s);
     curl_easy_setopt(r->easy, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(r->easy, CURLOPT_FOLLOWLOCATION, 1L);
+    /* Probe after 30 s idle, then every 10 s: finds a dead peer under a
+     * long-poll with no timeout in ~2 min (kernel default 9 probes). */
     curl_easy_setopt(r->easy, CURLOPT_TCP_KEEPALIVE, 1L);
+    curl_easy_setopt(r->easy, CURLOPT_TCP_KEEPIDLE, 30L);
+    curl_easy_setopt(r->easy, CURLOPT_TCP_KEEPINTVL, 10L);
     curl_easy_setopt(r->easy, CURLOPT_USERAGENT, "moode-lvgl/0.1");
     return r;
 }
@@ -114,13 +118,14 @@ http_req_t *http_get(const char *url, long timeout_s, http_cb_t cb, void *ud)
     return r ? submit(r) : NULL;
 }
 
-http_req_t *http_post_form(const char *url, const char *form, long timeout_s,
-                           http_cb_t cb, void *ud)
+http_req_t *http_post_form(const char *url, const char *form, const char *cookie,
+                           long timeout_s, http_cb_t cb, void *ud)
 {
     struct http_req *r = start(url, timeout_s, cb, ud);
     if (!r) return NULL;
     r->form = strdup(form ? form : "");
     curl_easy_setopt(r->easy, CURLOPT_POSTFIELDS, r->form);
+    if (cookie) curl_easy_setopt(r->easy, CURLOPT_COOKIE, cookie);
     return submit(r);
 }
 

@@ -276,17 +276,16 @@ const recent_t *moode_recent(int i) { return i >= 0 && i < g_nrecent ? &g_recent
 /* ------------------------------------------------------------- status poll */
 
 static void start_poll(void);
-#define POLL_TIMEOUT_S 600   /* re-arm MPD idle every 10 minutes regardless */
+/* No client timeout on the poll: moode's engine-mpd.php blocks in MPD idle
+ * and doesn't notice a client that gives up, so every abandoned poll kept a
+ * php-fpm worker stuck until MPD next changed. With a 10-minute re-arm and an
+ * idle player that used up all 64 workers and took the web UI down. A dead
+ * connection is caught by TCP keepalive instead (see http.c). */
+#define POLL_TIMEOUT_S 0
 
 static void on_poll(int status, const char *body, size_t len, void *ud)
 {
     g_poll_req = NULL;
-    if (status < 0 && now_ms() - g_poll_started >= (POLL_TIMEOUT_S - 5) * 1000LL) {
-        /* Our own timeout: MPD had nothing to say for 10 minutes. Not an
-         * error (it showed "Can't reach moOde" for a moment), just re-arm. */
-        g_poll_at = now_ms();
-        return;
-    }
     cJSON *o = (status == 200 && body && len) ? cJSON_ParseWithLength(body, len) : NULL;
     if (!cJSON_IsObject(o) || cJSON_GetObjectItem(o, "error")) {
         /* Empty body: moode's worker isn't ready yet. */
@@ -373,7 +372,7 @@ void moode_play_station(const station_t *s)
     char *form = malloc(n);
     snprintf(form, n, "path=%s", e);
     char *u = url_for("command/queue.php?cmd=play_item");
-    http_post_form(u, form, 20, on_command, (void *)"play_item");
+    http_post_form(u, form, NULL, 20, on_command, (void *)"play_item");
     free(u); free(form); free(e);
 }
 
@@ -445,6 +444,11 @@ static int g_rcur = -1;                 /* RENDERERS index shown, -1 none */
 static http_req_t *g_cmd_req, *g_cfg_req, *g_meta_req;
 static long long g_cmd_at, g_cfg_at, g_disconnect_at;
 static char g_input_name[64] = "Input";
+/* moode's PHP session id (cfg_system "sessionid"). renderer.php queues the
+ * disconnect job in the caller's session, and moode's worker only reads this
+ * one: without the cookie PHP makes a fresh session, the job lands there and
+ * nothing happens, though moode answers "job submitted". */
+static char g_sessionid[64];
 
 static void load_meta(void);
 
@@ -546,6 +550,7 @@ static void on_cfg(int status, const char *body, size_t len, void *ud)
     if (fake && *fake) set_active(fake, true);
     /* The input source's name (e.g. "Analog"), for R_INPUT */
     snprintf(g_input_name, sizeof g_input_name, "%s input", jstr(o, "audioin"));
+    snprintf(g_sessionid, sizeof g_sessionid, "%s", jstr(o, "sessionid"));
     cJSON_Delete(o);
     pick_renderer();
 }
@@ -598,6 +603,16 @@ static void start_cmd_poll(void)
 
 const renderer_t *moode_renderer(void) { return &g_renderer; }
 
+static void on_disconnect(int status, const char *body, size_t len, void *ud)
+{
+    if (status == 200 && body && len && strstr(body, "job submitted")) return;
+    /* "worker busy" (or worse): moode didn't take the job. Stop pretending. */
+    fprintf(stderr, "moode: disconnect_renderer not taken (HTTP %d): %.*s\n",
+            status, (int)(len > 80 ? 80 : len), body ? body : "");
+    if (status < 0) set_online(false, "Can't reach moOde");
+    g_disconnect_at = now_ms();
+}
+
 void moode_disconnect_renderer(void)
 {
     if (g_rcur < 0 || !RENDERERS[g_rcur].job) return;
@@ -608,7 +623,10 @@ void moode_disconnect_renderer(void)
         fprintf(stderr, "moode: (fake) would POST renderer.php?cmd=disconnect_renderer %s\n", form);
     } else {
         char *u = url_for("command/renderer.php?cmd=disconnect_renderer");
-        http_post_form(u, form, 20, on_command, (void *)"disconnect_renderer");
+        char cookie[96];
+        snprintf(cookie, sizeof cookie, "PHPSESSID=%s", g_sessionid);
+        if (!g_sessionid[0]) fprintf(stderr, "moode: no session id yet, disconnect will be ignored\n");
+        http_post_form(u, form, g_sessionid[0] ? cookie : NULL, 20, on_disconnect, NULL);
         free(u);
     }
     g_renderer.disconnecting = true;
