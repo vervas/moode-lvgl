@@ -72,6 +72,33 @@ static const char *jstr(const cJSON *o, const char *key)
     return cJSON_IsString(v) && v->valuestring ? v->valuestring : "";
 }
 
+/* moode 10 sends song text (engine-mpd.php metadata, the queue's Name/Title)
+ * through PHP's htmlspecialchars(ENT_QUOTES): undo it. In place. */
+static void html_unescape(char *s)
+{
+    static const struct { const char *ent; char c; } E[] = {
+        { "&amp;", '&' }, { "&lt;", '<' }, { "&gt;", '>' }, { "&quot;", '"' },
+        { "&#039;", '\'' }, { "&#39;", '\'' }, { "&apos;", '\'' },
+    };
+    char *w = s;
+    for (const char *r = s; *r; ) {
+        size_t i = 0, n = 0;
+        if (*r == '&')
+            for (; i < sizeof E / sizeof E[0]; i++)
+                if (!strncmp(r, E[i].ent, n = strlen(E[i].ent))) break;
+        if (*r == '&' && i < sizeof E / sizeof E[0]) { *w++ = E[i].c; r += n; }
+        else *w++ = *r++;
+    }
+    *w = '\0';
+}
+
+/* jstr() into buf, HTML entities decoded */
+static void jtext(char *buf, size_t size, const cJSON *o, const char *key)
+{
+    snprintf(buf, size, "%s", jstr(o, key));
+    html_unescape(buf);
+}
+
 static int jint(const cJSON *o, const char *key, int dflt)
 {
     const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
@@ -252,9 +279,9 @@ static void on_queue(int status, const char *body, size_t len, void *ud)
         memset(r, 0, sizeof *r);
         snprintf(r->file, sizeof r->file, "%s", file);
         r->pos = jint(it, "Pos", -1);
-        const char *name = jstr(it, "Name");
-        if (!*name) name = jstr(it, "Title");
-        snprintf(r->name, sizeof r->name, "%s", *name ? name : strip_scheme(file));
+        jtext(r->name, sizeof r->name, it, "Name");
+        if (!r->name[0]) jtext(r->name, sizeof r->name, it, "Title");
+        if (!r->name[0]) snprintf(r->name, sizeof r->name, "%s", strip_scheme(file));
     }
     cJSON_Delete(arr);
     remap_recent();
@@ -287,7 +314,15 @@ static void on_poll(int status, const char *body, size_t len, void *ud)
 {
     g_poll_req = NULL;
     cJSON *o = (status == 200 && body && len) ? cJSON_ParseWithLength(body, len) : NULL;
-    if (!cJSON_IsObject(o) || cJSON_GetObjectItem(o, "error")) {
+    /* moode 10: {"error":{"code":"1002"}} when its MPD socket times out
+     * (empd_socket_timeout, 7 days by default): nothing wrong, idle again. */
+    const cJSON *err = cJSON_IsObject(o) ? cJSON_GetObjectItem(o, "error") : NULL;
+    if (err && !strcmp(jstr(err, "code"), "1002")) {
+        cJSON_Delete(o);
+        g_poll_at = now_ms();
+        return;
+    }
+    if (!cJSON_IsObject(o) || err) {
         /* Empty body: moode's worker isn't ready yet. */
         fprintf(stderr, "moode: status poll failed (HTTP %d)\n", status);
         cJSON_Delete(o);
@@ -301,8 +336,8 @@ static void on_poll(int status, const char *body, size_t len, void *ud)
     st->valid = true;
     snprintf(st->state, sizeof st->state, "%s", jstr(o, "state"));
     snprintf(st->file, sizeof st->file, "%s", jstr(o, "file"));
-    snprintf(st->title, sizeof st->title, "%s", jstr(o, "title"));
-    snprintf(st->album, sizeof st->album, "%s", jstr(o, "album"));
+    jtext(st->title, sizeof st->title, o, "title");
+    jtext(st->album, sizeof st->album, o, "album");
     snprintf(st->coverurl, sizeof st->coverurl, "%s", jstr(o, "coverurl"));
     snprintf(st->encoded, sizeof st->encoded, "%s", jstr(o, "encoded"));
     snprintf(st->bitrate, sizeof st->bitrate, "%s", jstr(o, "bitrate"));
@@ -427,9 +462,10 @@ static const struct {
     const char *meta;      /* renderer.php command, or NULL */
 } RENDERERS[] = {
     { "apl",  R_AIRPLAY,     "AirPlay",            "airplaysvc",   "Disconnect", "get_aplmeta" },
+    { "sol",  R_SOLOIST,     "Spotify",            "soloistsvc",   "Disconnect", "get_solmeta" },
     { "spot", R_SPOTIFY,     "Spotify Connect",    "spotifysvc",   "Disconnect", "get_spotmeta" },
-    { "deez", R_DEEZER,      "Deezer Connect",     "deezersvc",    "Disconnect", "get_deezmeta" },
-    { "bt",   R_BLUETOOTH,   "Bluetooth",          NULL,           NULL,         NULL },
+    { "qbz",  R_QOBUZ,       "Qobuz Connect",      "qobuzsvc",     "Disconnect", "get_qbzmeta" },
+    { "bt",   R_BLUETOOTH,   "Bluetooth",          "bt_disconnect","Disconnect", "get_btmeta" },
     { "sl",   R_SQUEEZELITE, "Squeezelite",        "slsvc",        "Turn off",   NULL },
     { "pa",   R_PLEXAMP,     "Plexamp",            "pasvc",        "Turn off",   NULL },
     { "rb",   R_ROON,        "RoonBridge",         "rbrestart",    "Disconnect", NULL },
@@ -480,12 +516,37 @@ static void set_active(const char *prefix, bool on)
         if (!strcmp(RENDERERS[i].prefix, prefix)) g_ractive[i] = on;
 }
 
-/* "title~~~artist~~~album~~~duration~~~cover(s)~~~format[~~~decoder]" */
+static void set_cover(renderer_t *r, const char *c)
+{
+    r->cover[0] = '\0';
+    if (!c || !*c) return;
+    if (!strncmp(c, "http", 4)) snprintf(r->cover, sizeof r->cover, "%s", c);
+    else snprintf(r->cover, sizeof r->cover, "%s%s", g_base, *c == '/' ? c + 1 : c);
+}
+
+/* moode 10: {"fecmd":"update_solmeta","title":…,"artist":…,"album":…,
+ * "duration":…,"cover_url":…,"sformat":…,"oformat":…,"playstate":…},
+ * the same keys for every renderer. Empty body: no track (yet). */
+static void meta_from_json(const cJSON *o)
+{
+    renderer_t *r = &g_renderer;
+    snprintf(r->title, sizeof r->title, "%s", jstr(o, "title"));
+    snprintf(r->artist, sizeof r->artist, "%s", jstr(o, "artist"));
+    snprintf(r->album, sizeof r->album, "%s", jstr(o, "album"));
+    /* sformat: what the source sends ("FLAC 24/44.1 kHz"), else what's played */
+    const char *fmt = jstr(o, "sformat");
+    snprintf(r->format, sizeof r->format, "%s", *fmt ? fmt : jstr(o, "oformat"));
+    set_cover(r, jstr(o, "cover_url"));
+    emit(MOODE_EV_RENDERER);
+}
+
+/* JSON metadata (moode 10), or moode 9's "title~~~artist~~~album~~~duration~~~cover(s)~~~format" */
 static void on_meta(int status, const char *body, size_t len, void *ud)
 {
     g_meta_req = NULL;
     if (status != 200 || !body || g_rcur < 0) return;
     cJSON *j = cJSON_ParseWithLength(body, len);
+    if (cJSON_IsObject(j)) { meta_from_json(j); cJSON_Delete(j); return; }
     const char *txt = cJSON_IsString(j) ? j->valuestring : NULL;
     if (!txt) { cJSON_Delete(j); return; }
     char *copy = strdup(txt);
@@ -514,8 +575,7 @@ static void on_meta(int status, const char *body, size_t len, void *ud)
             if (strstr(line, "1e02")) pick = line;
             line = end ? end + 1 : NULL;
         }
-        if (!strncmp(pick, "http", 4)) snprintf(r->cover, sizeof r->cover, "%s", pick);
-        else snprintf(r->cover, sizeof r->cover, "%s%s", g_base, pick);
+        set_cover(r, pick);
     }
     free(copy);
     cJSON_Delete(j);
@@ -544,7 +604,7 @@ static void on_cfg(int status, const char *body, size_t len, void *ud)
         snprintf(key, sizeof key, "%sactive", RENDERERS[i].prefix);
         g_ractive[i] = !strcmp(jstr(o, key), "1");
     }
-    /* MOODE_FAKE_RENDERER=spot|apl|bt|…: show that renderer as active (with
+    /* MOODE_FAKE_RENDERER=sol|apl|bt|…: show that renderer as active (with
      * moode's real last metadata) for testing; Disconnect then only logs. */
     const char *fake = getenv("MOODE_FAKE_RENDERER");
     if (fake && *fake) set_active(fake, true);
@@ -578,7 +638,16 @@ static void on_cmd(int status, const char *body, size_t len, void *ud)
     }
     const char *cmd = j->valuestring;
     size_t n = strcspn(cmd, ",");
-    if (n > 7 && !strncmp(cmd + n - 7, "active", 6) && (cmd[n - 1] == '0' || cmd[n - 1] == '1')) {
+    cJSON *obj = cmd[0] == '{' ? cJSON_Parse(cmd) : NULL;
+    if (obj) {
+        /* moode 10: '{"fecmd":"update_solmeta", …}', the metadata itself.
+         * Taken only from the renderer shown (a late one from another is old). */
+        const char *fe = jstr(obj, "fecmd");
+        if (g_rcur >= 0 && RENDERERS[g_rcur].meta && !strncmp(fe, "update_", 7) &&
+            !strcmp(fe + 7, RENDERERS[g_rcur].meta + 4))
+            meta_from_json(obj);
+        cJSON_Delete(obj);
+    } else if (n > 7 && !strncmp(cmd + n - 7, "active", 6) && (cmd[n - 1] == '0' || cmd[n - 1] == '1')) {
         char prefix[16];
         snprintf(prefix, sizeof prefix, "%.*s", (int)(n - 7), cmd);
         if (strcmp(prefix, "scn") != 0) {      /* scnactive = screen saver */
