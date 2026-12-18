@@ -26,6 +26,8 @@ if [ "$1" = lvgl ]; then
     touch "$FLAG"
     sync
     systemctl stop localdisplay.service
+    # xinit exits 1 on SIGTERM: not a failure worth showing
+    systemctl reset-failed localdisplay.service 2>/dev/null || true
     systemctl start moode-lvgl.service
 else
     rm -f "$FLAG"

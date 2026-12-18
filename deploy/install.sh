@@ -21,7 +21,7 @@ backup() {
     local dir="$BACKUP_ROOT/$(date +%Y%m%d-%H%M%S)"
     mkdir -p "$dir"
     for f in /boot/firmware/cmdline.txt /boot/firmware/config.txt \
-             /lib/systemd/system/localdisplay.service /home/pi/.xinitrc; do
+             /lib/systemd/system/localdisplay.service /home/*/.xinitrc; do
         [ -e "$f" ] && cp -a "$f" "$dir/"
     done
     {

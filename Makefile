@@ -38,11 +38,11 @@ tunnel:
 
 # ---------------------------------------------------------------------------
 # The Pi binary (FB backend), built in Docker (DOCKER_BUILD_CONTEXT): Debian
-# bookworm arm64 like moOde 9, so it runs there as is.
+# trixie arm64 like moOde 10, so it runs there as is.
 # Output: build-pi/moode-lvgl. `make deploy` installs it (deploy/README.md).
 # ---------------------------------------------------------------------------
 DOCKER_BUILD_CONTEXT ?= default
-BUILD_IMAGE ?= moode-lvgl-build:bookworm
+BUILD_IMAGE ?= moode-lvgl-build:trixie
 
 pi-build:
 	docker --context $(DOCKER_BUILD_CONTEXT) build -q -t $(BUILD_IMAGE) -f docker/Dockerfile.build docker
