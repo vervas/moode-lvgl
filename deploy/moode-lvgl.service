@@ -6,7 +6,7 @@
 # Switch with: sudo moode-lvgl-mode lvgl | browser
 [Unit]
 Description=moode-lvgl (native touch UI for moOde)
-After=nginx.service php8.2-fpm.service mpd.service local-fs.target
+After=nginx.service php8.4-fpm.service mpd.service local-fs.target
 ConditionPathExists=/boot/firmware/moode-lvgl.enabled
 ConditionPathExists=/usr/local/bin/moode-lvgl
 # tty1 is ours: the console's getty is stopped in ExecStartPre, not with
@@ -25,6 +25,9 @@ StandardOutput=journal
 StandardError=journal
 ExecStartPre=+/bin/systemctl stop --no-block getty@tty1.service
 ExecStartPre=+/bin/chvt 1
+# Trixie leaves tty1 at 0600 once getty is gone (bookworm: 0620): give the
+# tty group its usual write access back, which is all KDSETMODE needs.
+ExecStartPre=+/bin/chmod 0620 /dev/tty1
 ExecStart=/usr/local/bin/moode-lvgl --url http://localhost --cache /var/cache/moode-lvgl
 # tty1 back to text mode, even after a crash (else its console stays blank)
 ExecStopPost=+/usr/local/bin/moode-lvgl --console-text /dev/tty1
