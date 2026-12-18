@@ -14,14 +14,18 @@
  *   GET  command/index.php?cmd=play N               raw MPD: play queue pos N
  *   GET  imagesw/radio-logos/thumbs/<name>[_sm].jpg 250 px / 80 px logos
  *
- * Renderers (AirPlay, Spotify Connect, …) take the audio output from MPD:
+ * Renderers (AirPlay, Spotify Soloist, …) take the audio output from MPD:
  *   GET  command/cfg-table.php?cmd=get_cfg_system   *active flags at start
  *   GET  engine-cmd.php                             long-poll for moode's
- *        front-end commands ("spotactive1", "update_aplmeta,…", …)
- *   GET  command/renderer.php?cmd=get_{apl,spot,deez}meta
- *        "title~~~artist~~~album~~~duration~~~cover(s)~~~format"
+ *        front-end commands ("solactive1", '{"fecmd":"update_solmeta",…}', …)
+ *   GET  command/renderer.php?cmd=get_{apl,sol,spot,qbz,bt}meta
+ *        {"title","artist","album","duration","cover_url","sformat","oformat",…}
+ *        (moode 9: "title~~~artist~~~album~~~duration~~~cover(s)~~~format")
  *   POST command/renderer.php?cmd=disconnect_renderer  job=<svc>
  *        (moode's overlay ✕ / "Turn off": restarts or turns off the service)
+ *
+ * Written for moOde 10.3.8 (Trixie). Song text from engine-mpd.php and the
+ * queue arrives HTML-escaped there, and is decoded here.
  */
 #ifndef MOODE_API_H
 #define MOODE_API_H
@@ -64,13 +68,13 @@ typedef struct {
 } recent_t;
 
 typedef enum {
-    R_NONE, R_AIRPLAY, R_SPOTIFY, R_DEEZER, R_BLUETOOTH, R_SQUEEZELITE,
+    R_NONE, R_AIRPLAY, R_SOLOIST, R_SPOTIFY, R_QOBUZ, R_BLUETOOTH, R_SQUEEZELITE,
     R_PLEXAMP, R_ROON, R_MULTIROOM, R_INPUT,
 } renderer_kind_t;
 
 typedef struct {
     renderer_kind_t kind;
-    const char *name;         /* "AirPlay", "Spotify Connect", … */
+    const char *name;         /* "AirPlay", "Spotify", … */
     const char *action;       /* button text, NULL: can't from here */
     bool disconnecting;       /* asked, not gone yet */
     char title[256], artist[256], album[256], format[64];

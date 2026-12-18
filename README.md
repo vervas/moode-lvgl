@@ -1,7 +1,7 @@
 # moode-lvgl
 
 A native [LVGL](https://lvgl.io) front end for [moOde audio player](https://github.com/moode-player/moode)
-(tested against 9.4.2), meant to replace the Chromium kiosk on small Pis (a Pi 3 with the 7" 800×480
+(tested against 10.3.8, Trixie), meant to replace the Chromium kiosk on small Pis (a Pi 3 with the 7" 800×480
 touchscreen). moode's web server keeps running for phones and laptops; this app is just another
 client of its web API.
 
@@ -34,6 +34,11 @@ Your player, jump host and Docker context go in `.env` (not in git): copy `.env.
 | `POST command/queue.php?cmd=play_item path=RADIO/<name>.pls` | play a station |
 | `command/index.php?cmd=toggle_play_pause` / `set_volume N` | transport, volume |
 | `imagesw/radio-logos/thumbs/<name>[_sm].jpg` | logos |
+| `engine-cmd.php`, `command/renderer.php?cmd=get_{sol,apl,qbz,bt}meta` | active renderer (Spotify Soloist, AirPlay, …) and its track |
+| `POST command/renderer.php?cmd=disconnect_renderer job=<svc>` | disconnect it |
+
+moOde 10 sends song text HTML-escaped (engine-mpd.php, the queue) and renderer metadata as JSON;
+both are handled in `moode.c`. moOde 9 is no longer a target.
 
 Logos are decoded once (stb_image: progressive JPEG, PNG) into exact-size LVGL `.bin` files in the
 display's colour format, cached on disk, so drawing never decodes a JPEG.
