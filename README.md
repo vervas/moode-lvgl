@@ -6,8 +6,9 @@ touchscreen). moode's web server keeps running for phones and laptops; this app 
 client of its web API.
 
 For now it covers **radio**: Favourites / All / Recent (the queue) station grids, a now-playing bar,
-a Now Playing view, play/stop and volume. When a renderer takes over (Spotify Soloist, AirPlay, Qobuz
-Connect, Bluetooth…) it shows that renderer, its track and cover, and a Disconnect button.
+a Now Playing view, play/stop and volume. When a renderer or input takes over, it says which: with
+the track and cover where moOde has them (Spotify Soloist, AirPlay, Spotify and Qobuz Connect,
+Bluetooth), and a Disconnect / Turn off button where moOde can stop it (all but an input).
 
 ## Build and run
 
