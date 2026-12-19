@@ -42,7 +42,7 @@ make deploy        # pi-build (Docker) + deploy/deploy.sh
 `deploy.sh` copies the binary and these files to `~/moode-lvgl-deploy/` on the
 player (`PLAYER`, through `JUMP` if set: see `.env.example`), runs `install.sh`, and copies
 the backup it made into `./backups/` (not in git). Every install/uninstall first
-backs up `cmdline.txt`, `config.txt`, `localdisplay.service`, `.xinitrc` and the
+backs up `cmdline.txt`, `config.txt`, `localdisplay.service`, each user's `.xinitrc` (as `xinitrc.<user>`) and the
 units' states into `/var/backups/moode-lvgl/<time>/`.
 
 ```bash

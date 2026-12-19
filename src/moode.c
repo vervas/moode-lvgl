@@ -319,6 +319,7 @@ static void on_poll(int status, const char *body, size_t len, void *ud)
     const cJSON *err = cJSON_IsObject(o) ? cJSON_GetObjectItem(o, "error") : NULL;
     if (err && !strcmp(jstr(err, "code"), "1002")) {
         cJSON_Delete(o);
+        set_online(true, NULL);    /* php and MPD answered */
         g_poll_at = now_ms();
         return;
     }
@@ -457,7 +458,7 @@ static const struct {
     const char *prefix;
     renderer_kind_t kind;
     const char *name;
-    const char *job;       /* NULL: not from the overlay (Bluetooth, input) */
+    const char *job;       /* NULL: can't be stopped from here (input) */
     const char *action;
     const char *meta;      /* renderer.php command, or NULL */
 } RENDERERS[] = {
@@ -545,6 +546,16 @@ static void on_meta(int status, const char *body, size_t len, void *ud)
 {
     g_meta_req = NULL;
     if (status != 200 || !body || g_rcur < 0) return;
+    size_t k = 0;
+    while (k < len && isspace((unsigned char)body[k])) k++;
+    if (k == len) {
+        /* moode 10 empties the file between tracks (Bluetooth: then pushes
+         * btactive1 again): the track is gone, the renderer stays. */
+        renderer_t *r = &g_renderer;
+        r->title[0] = r->artist[0] = r->album[0] = r->format[0] = r->cover[0] = '\0';
+        emit(MOODE_EV_RENDERER);
+        return;
+    }
     cJSON *j = cJSON_ParseWithLength(body, len);
     if (cJSON_IsObject(j)) { meta_from_json(j); cJSON_Delete(j); return; }
     const char *txt = cJSON_IsString(j) ? j->valuestring : NULL;
@@ -651,8 +662,13 @@ static void on_cmd(int status, const char *body, size_t len, void *ud)
         char prefix[16];
         snprintf(prefix, sizeof prefix, "%.*s", (int)(n - 7), cmd);
         if (strcmp(prefix, "scn") != 0) {      /* scnactive = screen saver */
+            int was = g_rcur;
             set_active(prefix, cmd[n - 1] == '1');
             pick_renderer();
+            /* Again for the renderer shown: its track changed (Bluetooth
+             * sends btactive1 when one ends) */
+            if (g_rcur >= 0 && g_rcur == was && !strcmp(RENDERERS[g_rcur].prefix, prefix))
+                load_meta();
             if (!strcmp(prefix, "inp")) load_cfg();   /* for the input's name */
         }
     } else if (!strncmp(cmd, "update_", 7) && n > 11 && !strncmp(cmd + n - 4, "meta", 4)) {

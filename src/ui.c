@@ -572,9 +572,8 @@ static void update_renderer(void)
         lv_label_set_text(g_rd_note, "");
     } else {
         lv_obj_add_flag(g_rd_btn, LV_OBJ_FLAG_HIDDEN);
-        lv_label_set_text(g_rd_note, r->kind == R_BLUETOOTH
-                          ? "Disconnect on the phone, or in moOde's Bluetooth Control."
-                          : "Switch the input back in moOde's Audio settings.");
+        /* Only an input has no job (Bluetooth has bt_disconnect since moOde 10) */
+        lv_label_set_text(g_rd_note, "Switch the input back in moOde's Audio settings.");
     }
 }
 
