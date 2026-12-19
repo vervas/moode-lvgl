@@ -10,6 +10,10 @@ a Now Playing view, play/stop and volume. When a renderer or input takes over, i
 the track and cover where moOde has them (Spotify Soloist, AirPlay, Spotify and Qobuz Connect,
 Bluetooth), and a Disconnect / Turn off button where moOde can stop it (all but an input).
 
+| Stations | Now Playing |
+|---|---|
+| ![All stations grid with logos and the now-playing bar](docs/stations.png) | ![Now Playing view with the station logo, format, genre and volume](docs/now-playing.png) |
+
 ## Build and run
 
 ```
