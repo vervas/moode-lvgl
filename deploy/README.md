@@ -22,9 +22,10 @@ moode's web server keeps running either way; phones and laptops are unaffected.
 ## How (a flag file on the boot partition)
 
 - `moode-lvgl.service`: `ConditionPathExists=/boot/firmware/moode-lvgl.enabled`.
-  Runs as a dynamic user (groups `video`, `input`), on tty1 in `KD_GRAPHICS`
-  (it stops tty1's getty when it starts), cache in `/var/cache/moode-lvgl`, logs in the journal
-  (`journalctl -u moode-lvgl`).
+  Runs as a dynamic user (groups `video`, `input`, `tty`), on tty1 in `KD_GRAPHICS`
+  (it stops tty1's getty when it starts, and sets tty1 back to `0620`: moOde 10's
+  Trixie leaves it `0600`, which the `tty` group can't switch to graphics), cache in
+  `/var/cache/moode-lvgl`, logs in the journal (`journalctl -u moode-lvgl`).
 - `localdisplay.service` is moode's and untouched; a drop-in
   (`localdisplay.service.d/50-moode-lvgl.conf`) adds the opposite condition, so it
   also skips when moode itself runs `systemctl start localdisplay`.

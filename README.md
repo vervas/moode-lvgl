@@ -6,7 +6,8 @@ touchscreen). moode's web server keeps running for phones and laptops; this app 
 client of its web API.
 
 For now it covers **radio**: Favourites / All / Recent (the queue) station grids, a now-playing bar,
-a Now Playing view, play/stop and volume.
+a Now Playing view, play/stop and volume. When a renderer takes over (Spotify Soloist, AirPlay, Qobuz
+Connect, Bluetooth…) it shows that renderer, its track and cover, and a Disconnect button.
 
 ## Build and run
 
@@ -23,6 +24,8 @@ Deps: cmake, pkg-config, libcurl, SDL2 (desktop only). Options: `--url`, `--cach
 `--script "wait MS; click X Y; drag X1 Y1 X2 Y2; shot F.ppm; quit"` for hands-free testing.
 `make tunnel` forwards a player (behind a jump host, optionally) to `localhost:18080`.
 Your player, jump host and Docker context go in `.env` (not in git): copy `.env.example`.
+`make deploy` builds the Pi binary in a Debian Trixie arm64 container and installs it on the player:
+see [deploy/README.md](deploy/README.md).
 
 ## How it talks to moode
 
@@ -38,7 +41,7 @@ Your player, jump host and Docker context go in `.env` (not in git): copy `.env.
 | `POST command/renderer.php?cmd=disconnect_renderer job=<svc>` | disconnect it |
 
 moOde 10 sends song text HTML-escaped (engine-mpd.php, the queue) and renderer metadata as JSON;
-both are handled in `moode.c`. moOde 9 is no longer a target.
+both are handled in `moode.c`. moOde 9 (Bookworm) is no longer a target: use the tag `moode-9` for it.
 
 Logos are decoded once (stb_image: progressive JPEG, PNG) into exact-size LVGL `.bin` files in the
 display's colour format, cached on disk, so drawing never decodes a JPEG.
