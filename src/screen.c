@@ -61,9 +61,11 @@ static bool bl_find(void)
 static void apply(int state)
 {
     if (g_bl_on >= 0) {
-        /* moode's own brightness setting may have changed it meanwhile */
+        /* moode's own brightness setting may have changed it meanwhile, in any
+         * state: at boot it comes after the first dim, and until then the level
+         * is the 5% systemd-backlight restores when shut down asleep */
         int now = read_int(g_bl);
-        if (g_state == ON && now > 0 && now != g_bl_cur) g_bl_on = now;
+        if (now > 0 && now != g_bl_cur) g_bl_on = now;
         g_bl_cur = now;
         int dim = g_bl_on / 4 > 0 ? g_bl_on / 4 : 1;
         bl_write(state == ON ? g_bl_on : state == DIM ? dim : 0);
