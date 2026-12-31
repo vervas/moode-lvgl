@@ -28,6 +28,9 @@ ExecStartPre=+/bin/chvt 1
 # Trixie leaves tty1 at 0600 once getty is gone (bookworm: 0620): give the
 # tty group its usual write access back, which is all KDSETMODE needs.
 ExecStartPre=+/bin/chmod 0620 /dev/tty1
+# The panel may still be dimmed or off (a restart, or a boot after shutting
+# down asleep): back to moode's brightness, which the app takes as "on".
+ExecStartPre=-+/usr/local/sbin/moode-lvgl-mode backlight
 ExecStart=/usr/local/bin/moode-lvgl --url http://localhost --cache /var/cache/moode-lvgl
 # tty1 back to text mode, even after a crash (else its console stays blank)
 ExecStopPost=+/usr/local/bin/moode-lvgl --console-text /dev/tty1

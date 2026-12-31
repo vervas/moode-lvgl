@@ -109,6 +109,7 @@ void screen_init(lv_display_t *disp, lv_indev_t *pointer, int dim_s, int sleep_s
     if (bl_find()) {
         fprintf(stderr, "screen: backlight %s (%d of %d), dim after %ds, off after %ds\n",
                 g_bl, g_bl_on, g_bl_max, dim_s, sleep_s);
+        bl_write(g_bl_on);   /* it may be off: a restart during sleep */
     } else {
         g_shade = lv_obj_create(lv_layer_top());
         lv_obj_remove_style_all(g_shade);

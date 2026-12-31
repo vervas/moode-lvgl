@@ -4,11 +4,27 @@
 #   sudo moode-lvgl-mode lvgl      the native UI, now and at every boot
 #   sudo moode-lvgl-mode browser   moode's Chromium kiosk, now and at every boot
 #   moode-lvgl-mode                show the current mode
+#   sudo moode-lvgl-mode backlight set the panel to moode's DSI brightness (the
+#                                  unit runs it before the app, which takes the
+#                                  level it finds as "on")
 # The choice is the file /boot/firmware/moode-lvgl.enabled. Without SSH,
 # delete that file from the SD card's boot partition (FAT, readable on any
 # computer) to get the browser back.
 set -euo pipefail
 FLAG=/boot/firmware/moode-lvgl.enabled
+DB=/var/local/www/db/moode-sqlite3.db
+SESSIONS=/var/local/php
+BACKLIGHT=/sys/class/backlight
+
+# moode keeps the brightness only in its PHP session. Read the file, don't
+# open the session (moodeutl does): as root, early in boot, that could get in
+# moode's way. Prints nothing if it isn't there.
+moode_brightness() {
+    local id
+    id=$(sqlite3 -readonly "$DB" "SELECT value FROM cfg_system WHERE param='sessionid'" 2>/dev/null) || return 0
+    [ -n "$id" ] || return 0
+    sed -nE 's/.*dsi_scn_brightness\|(s:[0-9]+:"|i:)([0-9]{1,5})"?;.*/\2/p' "$SESSIONS/sess_$id" 2>/dev/null | head -1 || true
+}
 
 case "${1:-status}" in
 status)
@@ -16,8 +32,19 @@ status)
     printf 'moode-lvgl:   %s\nlocaldisplay: %s\n' \
         "$(systemctl is-active moode-lvgl || true)" "$(systemctl is-active localdisplay || true)"
     exit 0 ;;
+backlight)
+    for d in "$BACKLIGHT"/*; do
+        [ -e "$d/brightness" ] || continue
+        max=$(cat "$d/max_brightness")
+        v=$(moode_brightness)
+        # none, 0 or out of range: full brightness
+        if [ -z "$v" ] || [ "$v" -lt 1 ] || [ "$v" -gt "$max" ]; then v=$max; fi
+        echo "$v" > "$d/brightness"
+        echo "moode-lvgl-mode: backlight $v of $max"
+    done
+    exit 0 ;;
 lvgl|browser) ;;
-*) echo "usage: $0 [status|lvgl|browser]" >&2; exit 2 ;;
+*) echo "usage: $0 [status|lvgl|browser|backlight]" >&2; exit 2 ;;
 esac
 
 [ "$(id -u)" -eq 0 ] || { echo "moode-lvgl-mode: run as root (sudo)" >&2; exit 1; }

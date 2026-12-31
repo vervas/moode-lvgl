@@ -26,6 +26,8 @@ moode's web server keeps running either way; phones and laptops are unaffected.
   (it stops tty1's getty when it starts, and sets tty1 back to `0620`: moOde 10's
   Trixie leaves it `0600`, which the `tty` group can't switch to graphics), cache in
   `/var/cache/moode-lvgl`, logs in the journal (`journalctl -u moode-lvgl`).
+- Before the app starts, `moode-lvgl-mode backlight` sets the panel to moode's DSI
+  brightness (full if it can't be read): the app takes the level it finds as "on".
 - `localdisplay.service` is moode's and untouched; a drop-in
   (`localdisplay.service.d/50-moode-lvgl.conf`) adds the opposite condition, so it
   also skips when moode itself runs `systemctl start localdisplay`.
