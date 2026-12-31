@@ -20,7 +20,7 @@ BUILD_DIR ?= build-$(shell echo $(BACKEND) | tr A-Z a-z)
 -include .env
 MOODE_URL ?= http://localhost:18080
 
-.PHONY: build run fonts clean tunnel pi-build deploy
+.PHONY: build run fonts clean tunnel pi-build deploy dist
 
 build:
 	cmake -S . -B $(BUILD_DIR) -DMOODE_BACKEND=$(BACKEND) -DCMAKE_BUILD_TYPE=RelWithDebInfo
@@ -52,6 +52,21 @@ pi-build:
 
 deploy: pi-build
 	PLAYER="$(PLAYER)" JUMP="$(JUMP)" ./deploy/deploy.sh
+
+# The release tarball (binary + install files) and its checksum, in dist/.
+# Packed in the build container, so it's the same from a Mac and from CI.
+VERSION   ?= $(shell git describe --tags --always --dirty)
+DIST_NAME  = moode-lvgl-$(VERSION)-arm64
+DIST_FILES = LICENSE build-pi/moode-lvgl deploy/install.sh deploy/moode-lvgl-mode \
+	deploy/moode-lvgl.service deploy/localdisplay-lvgl.conf
+dist: pi-build
+	mkdir -p dist
+	docker --context $(DOCKER_BUILD_CONTEXT) run --rm --platform linux/arm64 \
+		-u $$(id -u):$$(id -g) -v "$(CURDIR)":/src $(BUILD_IMAGE) \
+		sh -ec 'tar --transform "s,^.*/,," --transform "s,^,$(DIST_NAME)/," \
+			--owner=root:0 --group=root:0 --mode=u=rwX,go=rX \
+			-czf "dist/$(DIST_NAME).tar.gz" $(DIST_FILES); \
+			cd dist; sha256sum "$(DIST_NAME).tar.gz" > "$(DIST_NAME).tar.gz.sha256"'
 
 # ---------------------------------------------------------------------------
 # Fonts. Text: Didact Gothic (body) and M PLUS Rounded 1c ExtraBold (titles),

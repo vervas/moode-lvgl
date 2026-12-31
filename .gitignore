@@ -3,5 +3,6 @@ build-*/
 compile_commands.json
 *.ppm
 backups/
+dist/
 .env
 .DS_Store

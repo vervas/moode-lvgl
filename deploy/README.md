@@ -50,3 +50,15 @@ units' states into `/var/backups/moode-lvgl/<time>/`.
 ```bash
 sudo bash ~/moode-lvgl-deploy/install.sh uninstall   # back to moode as shipped
 ```
+
+## Release
+
+```bash
+git tag -a moode-10-r3     # first line: the title; after a blank line: the notes
+git push origin moode-10-r3
+```
+
+GitHub Actions (`.github/workflows/release.yml`) builds the binary and drafts a release with
+`moode-lvgl-<tag>-arm64.tar.gz`, its checksum and the tag's message; check the draft and publish it.
+Pull requests and pushes to `main` only build. `make dist` makes the same tarball locally, in `dist/`.
+In the notes, use bold or `-` lists, not `#` headings: git drops lines starting with `#` from the message.
